@@ -7,9 +7,11 @@ module.exports.retrieveAll = function (req, res) {
     membersModel
         .isAdmin(memberId)
         .then(function (isAdmin) {
+            // If the user is an admin, set memberId to null to retrieve all sale orders (bypassing user-specific filter).
             if (isAdmin) {
-                memberId = null;
+                memberId = null; 
             }
+            // Pass memberId (either specific or null for admin) to the model to fetch sale orders.
             return saleOrdersModel.retrieveAll(memberId);
         })
         .then(function (saleOrders) {
@@ -17,10 +19,11 @@ module.exports.retrieveAll = function (req, res) {
         })
         .catch(function (error) {
             console.error(error);
+            // Handle custom error for no results found, returning a 404 status.
             if (error instanceof EMPTY_RESULT_ERROR) {
                 return res.status(404).json({ error: error.message });
             }
+            // Catch-all for any other server-side errors.
             return res.status(500).json({ error: error.message });
         });
-
 }

@@ -17,6 +17,7 @@ module.exports.login = function (req, res, next) {
     memberModel.retrieveByUsername(username)
         .then(function (member) {
             if (!member) {
+                // If no member found, throw a custom error object for specific handling in catch.
                 throw { status: 401, message: 'Invalid Account Number or password' };
             }
             memberData = member;
@@ -24,6 +25,7 @@ module.exports.login = function (req, res, next) {
         })
         .then(function (isMatch) {
             if (!isMatch) {
+                // If password does not match, throw a custom error object.
                 throw { status: 401, message: 'Wrong password' };
             }
             const payload = {
@@ -32,6 +34,7 @@ module.exports.login = function (req, res, next) {
                 role: memberData.role, 
                 timestamp: new Date() 
             };
+            // Wrap jwt.sign in a Promise to use async/await style with .then/.catch.
             return new Promise(function (resolve, reject) {
                 jwt.sign(
                     payload, 
@@ -58,25 +61,31 @@ module.exports.login = function (req, res, next) {
         })
         .catch(function (error) {
             console.error('Login error:', error);
+            // Handle custom errors thrown earlier with specific status codes and messages.
             if (error.status && error.message) {
                 return res.status(error.status).json({ message: error.message });
             }
+            // Generic fallback for any other unexpected errors.
             return res.status(500).json({ message: 'An internal server error occurred' });
         });
 };
 
 module.exports.retrieveSalesOrderSummary = function (req, res) {
+    // Destructure query parameters, providing default nulls for optional fields.
     const {gender,product_type,start_date,end_date,min_age,max_age,sort_by, sort_order} = req.query;
     console.log('Controller: Received query parameters from frontend:', req.query);
+    // Pass parsed and validated parameters to the model, handling string to int for age.
     memberModel.retrieveSalesOrderSummary({gender: gender || null, productType: product_type || null, startDate: start_date || null, endDate: end_date || null, minAge: min_age ? parseInt(min_age) : null, maxAge: max_age ? parseInt(max_age) : null, sort_by: sort_by || 'total_revenue', sort_order: sort_order || 'DESC'})
     .then(summaryData => {
         return res.json({ summaryData });
     })
     .catch(error => {
         console.error('Error in getSalesOrderSummary controller:', error);
+        // Specific error handling for database-related messages.
         if (error.message && error.message.startsWith('Database Error')) {
             return res.status(500).json({ error: error.message });
         }
+        // Generic fallback for other unexpected errors.
         return res.status(500).json({ error: error.message || 'Failed to retrieve sales order summary due to an unknown error.' });
     });
 };

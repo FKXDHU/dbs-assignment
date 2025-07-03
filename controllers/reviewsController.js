@@ -19,6 +19,7 @@ module.exports.getReviewById = function (req, res) {
     const reviewId = parseInt(req.params.id);
     return reviewsModel.getReviewById(reviewId, memberId)
         .then(review => {
+            // If no review is returned from the model, it means it wasn't found.
             if (!review) {
                 return res.status(404).json({ error: 'Review not found' });
             }
@@ -40,6 +41,7 @@ module.exports.createReview = function (req, res) {
         })
         .catch(function (error) {
             console.error(error);
+            // General error handling for creation, often related to invalid data or database constraints.
             return res.status(400).json({ error: error.message });
         });
 };
@@ -55,6 +57,7 @@ module.exports.updateReview = function (req, res) {
         })
         .catch(function (error) {
             console.error(error);
+            // General error handling for updates, often related to not found or unauthorized.
             return res.status(400).json({ error: error.message });
         });
 };
@@ -69,12 +72,14 @@ module.exports.deleteReview = function (req, res) {
         })
         .catch(function (error) {
             console.error(error);
+            // General error handling for deletion, can include not found or unauthorized.
             return res.status(400).json({ error: error.message });
         });
 };
 
 module.exports.getReviewsByProductId = function(req, res) {
     const productId = parseInt(req.query.productId);
+    // Basic validation for required query parameter.
     if (!productId) return res.status(400).json({ error: 'Product ID required' });
     reviewsModel.getReviewsByProductId(productId)
         .then(reviews => res.json({ reviews }))

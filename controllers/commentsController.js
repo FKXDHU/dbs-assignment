@@ -1,8 +1,8 @@
 const commentsModel = require('../models/comments');
-const reviewsModel = require('../models/reviews'); //To get the creator member_id
+const reviewsModel = require('../models/reviews');
 const { EMPTY_RESULT_ERROR, SQL_ERROR_CODE, UNIQUE_VIOLATION_ERROR } = require('../errors');
 
-// Create comments 
+// Create comments
 module.exports.createComment = function (req, res) {
     const memberId = req.user.memberId;
     const reviewId = parseInt(req.params.reviewId);
@@ -16,14 +16,16 @@ module.exports.createComment = function (req, res) {
             return res.status(201).json({ message: 'Comment created successfully.', comment: newComment });
         })
         .catch(function (error) {
-            console.error(error);//For debugging
+            console.error(error);
+            // Business rule: Review creator cannot comment on their own review.
             if (error.message && error.message.includes('Review creator cannot directly comment on their own review.')) {
                 return res.status(403).json({ error: error.message });
             }
+            // Custom model error for unexpected empty result/state.
             if (error instanceof EMPTY_RESULT_ERROR) {
-                return res.status(500).json({ error: error.message });// For custom error from the model
+                return res.status(500).json({ error: error.message });
             }
-            return res.status(500).json({ error: error.message || 'Failed to create comment due to an unexpected error.' });//error for any other unhandled errors
+            return res.status(500).json({ error: error.message || 'Failed to create comment due to an unexpected error.' });
         });
 };
 
@@ -39,8 +41,8 @@ module.exports.getCommentsByReviewId = function (req, res) {
             return res.json({ comments: comments });
         })
         .catch(function (error) {
-            console.error(error);//Keep for debugging
-            return res.status(500).json({ error: error.message || 'Failed to fetch comments due to an unexpected error.' });//error for any unhandled errors
+            console.error(error);
+            return res.status(500).json({ error: error.message || 'Failed to fetch comments due to an unexpected error.' });
         });
 };
 
@@ -53,6 +55,7 @@ module.exports.deleteComment = function (req, res) {
     return commentsModel
         .deleteComment(commentId, memberId)
         .then(function (deleted) {
+            // Model returns true if deleted, false if comment not found or unauthorized by its internal logic.
             if (deleted) {
                 return res.json({ message: 'Comment deleted successfully.' });
             } else {
@@ -60,17 +63,20 @@ module.exports.deleteComment = function (req, res) {
             }
         })
         .catch(function (error) {
-            console.error(error); // Keep for debugging
+            console.error(error);
+            // Specific authorization error from model.
             if (error.message && error.message.includes('Unauthorized: You can only delete your own comments.')) {
-                return res.status(403).json({ error: error.message });//Handle logic errors frmo PostgresSql
+                return res.status(403).json({ error: error.message });
             }
-            if (error.message && error.message.includes('Comment with ID')) { // For "Comment with ID % not found."
+            // Error when comment ID itself is not found.
+            if (error.message && error.message.includes('Comment with ID')) {
                 return res.status(404).json({ error: error.message });
             }
-            if (error instanceof EMPTY_RESULT_ERROR) { // For custom error from the model
+            // Custom model error for unexpected empty result/state.
+            if (error instanceof EMPTY_RESULT_ERROR) {
                 return res.status(500).json({ error: error.message });
             }
-            return res.status(500).json({ error: error.message || 'Failed to delete comment due to an unexpected error.' });//error for any unhandled errors
+            return res.status(500).json({ error: error.message || 'Failed to delete comment due to an unexpected error.' });
         });
 };
 
@@ -81,7 +87,8 @@ module.exports.checkReviewCreator = function (req, res) {
         return res.status(400).json({ error: 'Review ID is required.' });
     }
     return reviewsModel.getReviewCreatorId(reviewId)
-        .then(function (creatorMemberId) { // This will be the member_id of the review creator, or null
+        .then(function (creatorMemberId) {
+            // If review not found, creatorMemberId will be null.
             if (creatorMemberId === null) {
                 throw new EMPTY_RESULT_ERROR('Review not found.');
             }
@@ -89,9 +96,10 @@ module.exports.checkReviewCreator = function (req, res) {
         })
         .catch(function (error) {
             console.error(error);
-            if (error instanceof EMPTY_RESULT_ERROR) {// For custom error from the model
+            // Handle case where review itself isn't found.
+            if (error instanceof EMPTY_RESULT_ERROR) {
                 return res.status(404).json({ error: error.message });
             }
-            return res.status(500).json({ error: error.message || 'Failed to check review creator status due to an unexpected error.' });//error for any unhandled errors
+            return res.status(500).json({ error: error.message || 'Failed to check review creator status due to an unexpected error.' });
         });
 };
