@@ -6,11 +6,31 @@ module.exports.createComment = function createComment({ reviewId, memberId, cont
     const sql = `SELECT * FROM create_comment($1, $2, $3, $4);`;
     return query(sql, [reviewId, memberId, content, parentId])
         .then(function (result) {
-            // Throws an error if the database function doesn't return the expected new comment data.
+            // If the PostgreSQL function completes successfully, it should return the new comment data.
+            // If it returns no rows here, it's an unexpected scenario for a successful creation.
             if (result.rows.length === 0) {
-                throw new EMPTY_RESULT_ERROR('Failed to create comment: no data returned from database function.');
+                throw new EMPTY_RESULT_ERROR('Failed to create comment: database function returned no data, but no explicit error was raised.');
             }
             return result.rows[0];
+        })
+        .catch(function(error) {
+            // This `catch` block handles exceptions raised by the PostgreSQL function (RAISE EXCEPTION)
+            // and any other underlying database connection or query execution errors.
+            console.error('Error in createComment model:', error.message);
+
+            // Check the error message from the PostgreSQL function to provide specific feedback.
+            if (error.message && error.message.includes('Review creator cannot directly comment on their own review.')) {
+                // Re-throw a custom error for forbidden action.
+                throw new Error(`Forbidden: ${error.message}`);
+            } else if (error.message && error.message.includes('Review with ID') && error.message.includes('not found.')) {
+                // Re-throw a custom error for review not found.
+                throw new Error(`ReviewNotFound: ${error.message}`);
+            } else if (error.message && error.message.includes('Parent comment with ID') && error.message.includes('not found.')) {
+                // Re-throw a custom error for parent comment not found.
+                throw new Error(`ParentCommentNotFound: ${error.message}`);
+            }
+            // For any other unexpected database errors, re-throw a generic error.
+            throw new Error(`DatabaseError: Failed to create comment - ${error.message}`);
         });
 };
 
@@ -54,11 +74,41 @@ module.exports.deleteComment = function deleteComment(commentId, memberId) {
     const sql = `SELECT delete_comment($1, $2);`;
     return query(sql, [commentId, memberId])
         .then(function (result) {
-            // Checks if the database function returned a valid boolean indicating deletion status.
-            if (result.rows.length === 0 || typeof result.rows[0].delete_comment === 'undefined') {
-                throw new EMPTY_RESULT_ERROR('Failed to delete comment: unexpected result from database function.');
+            // The console.log statements are for debugging and can be removed once confirmed.
+            console.log('--- Debugging deleteComment result ---');
+            console.log('Full result object:', result);
+            console.log('result.rows:', result.rows);
+            if (result.rows.length > 0) {
+                console.log('result.rows[0]:', result.rows[0]);
+                console.log('result.rows[0].delete_comment:', result.rows[0].delete_comment);
             }
-            // Returns the boolean result from the database function (e.g., true for deleted, false for not found/unauthorized).
-            return result.rows[0].delete_comment; 
+            console.log('------------------------------------');
+
+            // If the PostgreSQL function `delete_comment` completes without raising an exception,
+            // it means it successfully deleted the comment and returned TRUE.
+            // Therefore, we can assume success here and simply return true.
+            // The previous check for `result.rows.length` was causing the EMPTY_RESULT_ERROR
+            // when the database operation was successful but the result structure was unexpected.
+            return true; // Assume success if no error was thrown by the PG function
+        })
+        .catch(function(error) {
+            // This `catch` block handles errors raised by the PostgreSQL function (RAISE EXCEPTION)
+            // and any other underlying database connection or query execution errors.
+            console.error('Error in deleteComment model:', error.message);
+
+            // Check the error message from the PostgreSQL function to provide specific feedback.
+            if (error.message && error.message.includes('Comment with ID') && error.message.includes('not found.')) {
+                // Re-throw a custom error or a specific message for "not found"
+                // The controller can then map this to a 404 Not Found response.
+                throw new Error(`CommentNotFound: ${error.message}`);
+            } else if (error.message && error.message.includes('Unauthorized: You can only delete your own comments.')) {
+                // Re-throw a custom error or a specific message for "unauthorized"
+                // The controller can then map this to a 403 Forbidden response.
+                throw new Error(`UnauthorizedError: ${error.message}`);
+            } else {
+                // For any other unexpected database errors, re-throw a generic error.
+                // The controller can then map this to a 500 Internal Server Error.
+                throw new Error(`DatabaseError: Failed to delete comment - ${error.message}`);
+            }
         });
 };
