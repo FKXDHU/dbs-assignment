@@ -234,6 +234,8 @@ EXCEPTION
 END;
 $$ LANGUAGE plpgsql;
 
+--update_content
+
 CREATE OR REPLACE FUNCTION update_comment(
     p_comment_id INT,
     p_member_id INT,
@@ -245,7 +247,7 @@ RETURNS TABLE (
     member_id INT,
     content TEXT,
     parent_id INT,
-    created_at TIMESTAMP -- CHANGED: From TIMESTAMPTZ to TIMESTAMP
+    created_at TIMESTAMP
 ) AS $$
 DECLARE
     v_creator_member_id INT;
