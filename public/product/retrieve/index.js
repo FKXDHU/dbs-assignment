@@ -51,17 +51,20 @@ document.addEventListener('DOMContentLoaded', async function () {
     const getToken = () => localStorage.getItem("token");
 
     /**
-     * Decodes the JWT token to extract the current member's ID.
-     * This is used for checking ownership of comments/reviews.
-     * @returns {number|null} The memberId from the token payload, or null if token is invalid/missing.
+     * Decodes the JWT token to extract the current member's ID and username.
+     * This is used for checking ownership of comments/reviews and displaying username.
+     * @returns {Object|null} An object containing memberId and username, or null if token is invalid/missing.
      */
-    function getCurrentMemberIdFromToken() {
+    function getCurrentUserFromToken() {
         const token = getToken();
         if (token) {
             try {
                 // JWTs are base64-encoded strings separated by dots. The payload is the second part.
                 const payload = JSON.parse(atob(token.split('.')[1]));
-                return payload.memberId;
+                return {
+                    memberId: payload.memberId,
+                    username: payload.username // Assuming your JWT payload includes a 'username' field
+                };
             } catch (e) {
                 console.error("Error decoding JWT:", e);
                 return null;
@@ -175,10 +178,72 @@ document.addEventListener('DOMContentLoaded', async function () {
                 throw new Error(body.error || `Failed to post comment (Status: ${response.status}).`);
             }
             showUIMessage('Comment posted successfully!', false); // Show success message
+
+            // The backend returns returned_comment_id, not id. Map it for consistency in frontend.
+            if (body.comment && body.comment.returned_comment_id) {
+                body.comment.id = body.comment.returned_comment_id;
+                delete body.comment.returned_comment_id;
+            }
+
+            // IMPORTANT: Attach the current user's username to the new comment object
+            // This ensures it displays correctly immediately after posting.
+            const currentUser = getCurrentUserFromToken();
+            if (currentUser) {
+                body.comment.memberUsername = currentUser.username;
+            } else {
+                body.comment.memberUsername = 'Unknown User'; // Fallback if token is invalid
+            }
+
             return body.comment; // Return the created comment object
         } catch (error) {
             console.error('Error submitting comment:', error);
             showUIMessage(`Error submitting comment: ${error.message}`, true); // Show error message
+            throw error;
+        }
+    }
+
+    /**
+     * Sends a request to update an existing comment on the backend.
+     * @param {number} commentId - The ID of the comment to be updated.
+     * @param {string} content - The new text content for the comment.
+     * @param {function} showUIMessage - The function to display UI messages.
+     * @returns {Promise<Object>} A promise that resolves with the updated comment object.
+     * @throws {Error} If the API call fails or returns an error.
+     */
+    async function updateComment(commentId, content, showUIMessage) {
+        try {
+            const response = await fetch(`/comments/${commentId}`, {
+                method: 'PUT', // Use PUT method for update
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': `Bearer ${getToken()}`
+                },
+                body: JSON.stringify({ content }) // Send new content
+            });
+            const body = await response.json();
+
+            if (!response.ok || body.error) {
+                throw new Error(body.error || `Failed to update comment (Status: ${response.status}).`);
+            }
+            showUIMessage('Comment updated successfully!', false);
+            // The backend returns returned_comment_id, not id. Map it for consistency in frontend.
+            if (body.comment && body.comment.returned_comment_id) {
+                body.comment.id = body.comment.returned_comment_id;
+                delete body.comment.returned_comment_id;
+            }
+
+            // Also attach the current user's username to the updated comment object
+            const currentUser = getCurrentUserFromToken();
+            if (currentUser) {
+                body.comment.memberUsername = currentUser.username;
+            } else {
+                body.comment.memberUsername = 'Unknown User';
+            }
+
+            return body.comment; // Return the updated comment object
+        } catch (error) {
+            console.error('Error updating comment:', error);
+            showUIMessage(`Error updating comment: ${error.message}`, true);
             throw error;
         }
     }
@@ -259,48 +324,107 @@ document.addEventListener('DOMContentLoaded', async function () {
     }
 
     /**
-     * Recursively appends comments to their respective containers, handling nested replies.
-     * @param {Array} allComments - An array of all comments fetched for a review.
-     * @param {number|null} parentId - The ID of the parent comment. `null` for top-level comments.
-     * @param {HTMLElement} containerElement - The DOM element where the current level of comments should be appended.
+     * Renders a single comment and appends it to the specified container.
+     * This function is used for both initial rendering and dynamically adding new comments/replies.
+     * @param {Object} comment - The comment data object to render.
+     * @param {HTMLElement} containerElement - The DOM element where the comment should be appended.
      * @param {number} reviewCreatorId - The ID of the member who created the main review (for context, if needed).
-     * @param {number} currentUserId - The ID of the currently logged-in user (for showing delete buttons).
+     * @param {number} currentUserId - The ID of the currently logged-in user (for showing delete/edit buttons).
      */
-    function appendComments(allComments, parentId, containerElement, reviewCreatorId, currentUserId) {
-        // Filter `allComments` to find only the direct children of the current `parentId`.
-        const childComments = allComments.filter(comment => comment.parentId === parentId);
+    function renderSingleComment(comment, containerElement, reviewCreatorId, currentUserId) {
+        const commentDiv = document.createElement('div');
+        commentDiv.classList.add('comment-item'); // Add base class for comment styling
+        commentDiv.setAttribute('data-comment-id', comment.id); // Store comment ID for easy access
 
-        childComments.forEach(comment => {
-            const commentDiv = document.createElement('div');
-            commentDiv.classList.add('comment-item'); // Add base class for comment styling
+        // Apply specific styling for nested comments (replies)
+        if (comment.parentId !== null) { // Use comment.parentId here, not the function parameter
+            commentDiv.style.marginLeft = '20px';
+            commentDiv.style.borderLeft = '1px solid #ccc';
+            commentDiv.style.paddingLeft = '10px';
+        }
 
-            // Apply specific styling for nested comments (replies)
-            if (parentId !== null) {
-                commentDiv.style.marginLeft = '20px';
-                commentDiv.style.borderLeft = '1px solid #ccc';
-                commentDiv.style.paddingLeft = '10px';
-            }
+        const formattedDate = new Date(comment.createdAt).toLocaleString(); // Format comment creation date
+        // Check if updatedAt exists and is different from createdAt to show "Edited" tag
+        const formattedUpdatedAt = (comment.updatedAt && new Date(comment.updatedAt).getTime() !== new Date(comment.createdAt).getTime())
+                                   ? new Date(comment.updatedAt).toLocaleString() : '';
 
-            const formattedDate = new Date(comment.createdAt).toLocaleString(); // Format comment creation date
+        // Construct the inner HTML for a comment item
+        // Ensure comment.memberUsername is used directly
+        commentDiv.innerHTML = `
+            <p><strong>${comment.memberUsername}</strong> <small>(${formattedDate})${formattedUpdatedAt ? ` (Edited: ${formattedUpdatedAt})` : ''}</small></p>
+            <p class="comment-content-text">${comment.content}</p>
+            <button class="reply-button" data-comment-id="${comment.id}" data-review-id="${comment.reviewId}">Reply</button>
+            ${comment.memberId === currentUserId ? `
+                <button class="edit-comment-button" data-comment-id="${comment.id}" data-comment-content="${comment.content}">Edit</button>
+                <button class="delete-comment-button" data-comment-id="${comment.id}">Delete</button>
+            ` : ''}
+            <div class="edit-form-container" id="edit-form-${comment.id}" style="display:none;"></div>
+            <div class="reply-form-container" id="reply-form-${comment.id}" style="display:none;"></div>
+        `;
+        containerElement.appendChild(commentDiv); // Append the comment item to its container
 
-            // Construct the inner HTML for a comment item
-            commentDiv.innerHTML = `
-                <p><strong>${comment.memberUsername}</strong> <small>(${formattedDate})</small></p>
-                <p>${comment.content}</p>
-                <button class="reply-button" data-comment-id="${comment.id}" data-review-id="${comment.reviewId}">Reply</button>
-                ${comment.memberId === currentUserId ? `<button class="delete-comment-button" data-comment-id="${comment.id}">Delete</button>` : ''}
-                <div class="reply-form-container" id="reply-form-${comment.id}" style="display:none;"></div>
-            `;
-            containerElement.appendChild(commentDiv); // Append the comment item to its container
+        const childrenContainer = document.createElement('div');
+        childrenContainer.classList.add('nested-comments'); // Container for nested replies
+        commentDiv.appendChild(childrenContainer);
 
-            const childrenContainer = document.createElement('div');
-            childrenContainer.classList.add('nested-comments'); // Container for nested replies
-            commentDiv.appendChild(childrenContainer);
-
-            // Recursively call `appendComments` to render any replies to the current comment
-            appendComments(allComments, comment.id, childrenContainer, reviewCreatorId, currentUserId);
+        // Recursively call `appendComments` to render any replies to the current comment
+        // This ensures the full comment tree is built for initial load
+        const childComments = allCommentsGlobal.filter(c => c.parentId === comment.id); // Use a global or passed allComments array
+        childComments.forEach(childComment => {
+            renderSingleComment(childComment, childrenContainer, reviewCreatorId, currentUserId);
         });
     }
+
+    // Global variable to hold all comments for a review, needed for recursive rendering
+    let allCommentsGlobal = [];
+
+    /**
+     * Refreshes the comments section for a specific review.
+     * This function fetches the latest comments for the given review and re-renders only its comment list.
+     * @param {number} reviewId - The ID of the review whose comments need to be refreshed.
+     * @param {function} showUIMessage - The function to display UI messages.
+     * @param {number} currentUserId - The ID of the currently logged-in user.
+     */
+    async function refreshCommentsForReview(reviewId, showUIMessage, currentUserId) {
+        const commentsListDiv = document.getElementById(`comments-list-${reviewId}`);
+        if (!commentsListDiv) {
+            console.error(`Comments list div not found for review ID: ${reviewId}. Cannot refresh comments.`);
+            return;
+        }
+
+        // Show a temporary loading indicator inside the specific review's comment section
+        commentsListDiv.innerHTML = '<div>Loading comments...</div>';
+
+        try {
+            const comments = await fetchCommentsForReview(reviewId); // Fetch latest comments
+            allCommentsGlobal = comments; // Update global comments array for recursive rendering
+            commentsListDiv.innerHTML = ''; // Clear loading indicator
+
+            // Find the review creator ID from the parent review-row element
+            const reviewDiv = commentsListDiv.closest('.review-row');
+            const reviewCreatorId = reviewDiv ? parseInt(reviewDiv.dataset.reviewCreatorId) : null;
+
+            if (comments.length === 0) {
+                commentsListDiv.innerHTML = '<p>No comments yet.</p>';
+            } else {
+                // Render top-level comments
+                const topLevelComments = comments.filter(comment => comment.parentId === null);
+                topLevelComments.forEach(comment => {
+                    renderSingleComment(comment, commentsListDiv, reviewCreatorId, currentUserId);
+                });
+            }
+            // Re-attach event listeners for the entire reviews container after refreshing comments
+            // This is important because new comment elements might have been added dynamically.
+            // The `removeEventListener` at the start of `attachCommentEventListeners` prevents duplicates.
+            attachCommentEventListeners(productId, currentUserId, showUIMessage, reviewsContainer);
+
+        } catch (error) {
+            console.error(`Error refreshing comments for review ${reviewId}:`, error);
+            showUIMessage(`Error refreshing comments: ${error.message}`, true);
+            commentsListDiv.innerHTML = '<p>Error loading comments. Please try again.</p>';
+        }
+    }
+
 
     /**
      * Fetches product reviews from the backend and dynamically displays them,
@@ -317,7 +441,9 @@ document.addEventListener('DOMContentLoaded', async function () {
         }
 
         reviewsContainerElement.innerHTML = '<div>Loading reviews...</div>'; // Display loading indicator
-        const currentUserId = getCurrentMemberIdFromToken(); // Get current user's ID for permission checks
+        const currentUser = getCurrentUserFromToken(); // Get current user's ID and username for permission checks
+        const currentUserId = currentUser ? currentUser.memberId : null;
+
 
         try {
             const response = await fetch(`/reviews?productId=${productId}`, {
@@ -363,14 +489,9 @@ document.addEventListener('DOMContentLoaded', async function () {
                     reviewsContainerElement.appendChild(reviewDiv); // Append the review to the container
 
                     // --- Handle Comments for this Review ---
-                    const comments = await fetchCommentsForReview(review.id); // Fetch comments for current review
-                    const commentsListDiv = document.getElementById(`comments-list-${review.id}`);
-                    if (commentsListDiv) {
-                        // Recursively append comments, starting with top-level (parentId: null)
-                        appendComments(comments, null, commentsListDiv, review.memberId, currentUserId);
-                    } else {
-                        console.warn(`Comments list div not found for review ID: ${review.id}`);
-                    }
+                    // Directly call refreshCommentsForReview for initial load of a review's comments
+                    // This function will also attach event listeners as it completes.
+                    await refreshCommentsForReview(review.id, showUIMessage, currentUserId);
 
                     // --- Handle Top-Level Comment Form ---
                     const reviewCommentFormContainer = document.getElementById(`review-comment-form-${review.id}`);
@@ -387,9 +508,8 @@ document.addEventListener('DOMContentLoaded', async function () {
                         reviewCommentFormContainer.appendChild(commentForm);
                     }
                 }
-                // After all reviews and their dynamic content are rendered, attach event listeners.
-                // Event delegation is used for efficiency.
-                attachCommentEventListeners(productId, currentUserId, showUIMessage, reviewsContainerElement);
+                // The `attachCommentEventListeners` is called by `refreshCommentsForReview` after each review's comments are loaded.
+                // No need to call it again here for the initial full load.
             }
         } catch (error) {
             console.error("Error in fetchProductReviews:", error);
@@ -399,7 +519,7 @@ document.addEventListener('DOMContentLoaded', async function () {
     }
 
     /**
-     * Attaches event listeners for comment-related buttons (reply, delete, submit)
+     * Attaches event listeners for comment-related buttons (reply, delete, submit, edit)
      * using event delegation on the main reviews container. This is highly efficient
      * as it avoids attaching many individual listeners to dynamically added elements.
      * @param {number} productId - The current product ID, needed to re-fetch reviews after actions.
@@ -417,47 +537,59 @@ document.addEventListener('DOMContentLoaded', async function () {
         // It then checks `event.target` to see which specific button was clicked.
         async function handleCommentButtonClick(event) {
             const target = event.target; // The actual HTML element that was clicked
+            let relevantReviewId = null;
+
+            // Find the closest review-row ancestor to get the reviewId for any comment action
+            const closestReviewRow = target.closest('.review-row');
+            if (closestReviewRow) {
+                relevantReviewId = parseInt(closestReviewRow.dataset.reviewId);
+            }
 
             // --- Handle "Add Comment" button click (for top-level comments on a review) ---
             if (target.classList.contains('submit-comment-button')) {
-                const reviewId = target.dataset.reviewId; // Get review ID from button's data attribute
-                const commentInput = target.previousElementSibling; // The textarea element for the comment
-                const content = commentInput.value.trim(); // Get and trim the comment content
+                const commentInput = target.previousElementSibling;
+                const content = commentInput.value.trim();
 
                 if (!content) {
                     showUIMessage('Comment cannot be empty.', true);
                     return;
                 }
                 try {
-                    await postComment(reviewId, content, null, showUIMessage); // Post the new comment
-                    commentInput.value = ''; // Clear the textarea
-                    await fetchProductReviews(productId, reviewsContainerElement, showUIMessage); // Re-fetch/re-render all reviews to show new comment
+                    const newComment = await postComment(relevantReviewId, content, null, showUIMessage);
+                    commentInput.value = '';
+                    // Directly add the new comment to the DOM
+                    const commentsListDiv = document.getElementById(`comments-list-${relevantReviewId}`);
+                    // newComment already has memberUsername attached in postComment
+                    renderSingleComment(newComment, commentsListDiv, null, currentUserId);
                 } catch (error) {
-                    // Error is already displayed by `postComment`, so no additional UI message here.
+                    // Error is already displayed by `postComment`.
                 }
             }
 
             // --- Handle "Reply" button click (to show/hide reply form) ---
             if (target.classList.contains('reply-button')) {
-                const commentId = target.dataset.commentId; // Get ID of the comment being replied to
-                const reviewId = target.dataset.reviewId; // Get associated review ID
-                const replyFormContainer = document.getElementById(`reply-form-${commentId}`); // Get container for reply form
+                const commentId = target.dataset.commentId;
+                const replyFormContainer = document.getElementById(`reply-form-${commentId}`);
+                const editFormContainer = document.getElementById(`edit-form-${commentId}`);
 
                 if (!replyFormContainer) {
                     console.error("Reply form container not found for comment ID:", commentId);
                     return;
                 }
 
-                // Toggle visibility of the reply form
+                if (editFormContainer && editFormContainer.style.display === 'block') {
+                    editFormContainer.style.display = 'none';
+                    editFormContainer.innerHTML = '';
+                }
+
                 if (replyFormContainer.style.display === 'block') {
                     replyFormContainer.style.display = 'none';
-                    replyFormContainer.innerHTML = ''; // Clear form content when hidden
+                    replyFormContainer.innerHTML = '';
                 } else {
                     replyFormContainer.style.display = 'block';
-                    // Populate the reply form container with textarea and buttons
                     replyFormContainer.innerHTML = `
                         <textarea class="reply-input" placeholder="Reply to this comment..."></textarea>
-                        <button class="submit-reply-button" data-review-id="${reviewId}" data-parent-id="${commentId}">Submit Reply</button>
+                        <button class="submit-reply-button" data-review-id="${relevantReviewId}" data-parent-id="${commentId}">Submit Reply</button>
                         <button class="cancel-reply-button">Cancel</button>
                     `;
                 }
@@ -465,23 +597,30 @@ document.addEventListener('DOMContentLoaded', async function () {
 
             // --- Handle "Submit Reply" button click (to post a nested comment) ---
             if (target.classList.contains('submit-reply-button')) {
-                const replyReviewId = target.dataset.reviewId;
                 const replyParentId = target.dataset.parentId;
-                const replyInput = target.previousElementSibling; // The textarea for the reply
+                const replyInput = target.previousElementSibling;
                 const replyContent = replyInput.value.trim();
-                const replyFormContainer = target.closest('.reply-form-container'); // Find the parent form container
+                const replyFormContainer = target.closest('.reply-form-container');
 
                 if (!replyContent) {
                     showUIMessage('Reply cannot be empty.', true);
                     return;
                 }
                 try {
-                    await postComment(replyReviewId, replyContent, replyParentId, showUIMessage); // Post the reply
+                    const newReply = await postComment(relevantReviewId, replyContent, replyParentId, showUIMessage);
                     if (replyFormContainer) {
-                        replyFormContainer.style.display = 'none'; // Hide the form on success
-                        replyFormContainer.innerHTML = ''; // Clear form content
+                        replyFormContainer.style.display = 'none';
+                        replyFormContainer.innerHTML = '';
                     }
-                    await fetchProductReviews(productId, reviewsContainerElement, showUIMessage); // Re-fetch/re-render all reviews
+                    // Directly add the new reply to the DOM
+                    const parentCommentDiv = document.querySelector(`.comment-item[data-comment-id="${replyParentId}"]`);
+                    if (parentCommentDiv) {
+                        const nestedCommentsContainer = parentCommentDiv.querySelector('.nested-comments');
+                        if (nestedCommentsContainer) {
+                            // newReply already has memberUsername attached in postComment
+                            renderSingleComment(newReply, nestedCommentsContainer, null, currentUserId);
+                        }
+                    }
                 } catch (error) {
                     // Error already displayed by `postComment`.
                 }
@@ -491,8 +630,87 @@ document.addEventListener('DOMContentLoaded', async function () {
             if (target.classList.contains('cancel-reply-button')) {
                 const replyFormContainer = target.closest('.reply-form-container');
                 if (replyFormContainer) {
-                    replyFormContainer.style.display = 'none'; // Hide the form
-                    replyFormContainer.innerHTML = ''; // Clear form content
+                    replyFormContainer.style.display = 'none';
+                    replyFormContainer.innerHTML = '';
+                }
+            }
+
+            // --- Handle "Edit Comment" button click (to show/hide edit form) ---
+            if (target.classList.contains('edit-comment-button')) {
+                const commentId = target.dataset.commentId;
+                const currentContent = target.dataset.commentContent;
+                const editFormContainer = document.getElementById(`edit-form-${commentId}`);
+                const replyFormContainer = document.getElementById(`reply-form-${commentId}`);
+
+                if (!editFormContainer) {
+                    console.error("Edit form container not found for comment ID:", commentId);
+                    return;
+                }
+
+                if (replyFormContainer && replyFormContainer.style.display === 'block') {
+                    replyFormContainer.style.display = 'none';
+                    replyFormContainer.innerHTML = '';
+                }
+
+                if (editFormContainer.style.display === 'block') {
+                    editFormContainer.style.display = 'none';
+                    editFormContainer.innerHTML = '';
+                } else {
+                    editFormContainer.style.display = 'block';
+                    editFormContainer.innerHTML = `
+                        <textarea class="edit-input" rows="3">${currentContent}</textarea>
+                        <button class="save-edit-button" data-comment-id="${commentId}">Save</button>
+                        <button class="cancel-edit-button">Cancel</button>
+                    `;
+                }
+            }
+
+            // --- Handle "Save Edit" button click (to update a comment) ---
+            if (target.classList.contains('save-edit-button')) {
+                const commentId = target.dataset.commentId;
+                const editInput = target.previousElementSibling;
+                const newContent = editInput.value.trim();
+                const editFormContainer = target.closest('.edit-form-container');
+
+                if (!newContent) {
+                    showUIMessage('Comment content cannot be empty.', true);
+                    return;
+                }
+                try {
+                    const updatedComment = await updateComment(commentId, newContent, showUIMessage);
+                    if (editFormContainer) {
+                        editFormContainer.style.display = 'none';
+                        editFormContainer.innerHTML = '';
+                    }
+                    // Directly update the comment in the DOM
+                    const commentDivToUpdate = document.querySelector(`.comment-item[data-comment-id="${commentId}"]`);
+                    if (commentDivToUpdate) {
+                        commentDivToUpdate.querySelector('.comment-content-text').textContent = updatedComment.content;
+                        // Update the "Edited" timestamp
+                        const smallTag = commentDivToUpdate.querySelector('p small');
+                        if (smallTag) {
+                            const formattedDate = new Date(updatedComment.createdAt).toLocaleString();
+                            const formattedUpdatedAt = (updatedComment.updatedAt && new Date(updatedComment.updatedAt).getTime() !== new Date(updatedComment.createdAt).getTime())
+                                                       ? new Date(updatedComment.updatedAt).toLocaleString() : '';
+                            smallTag.innerHTML = `(${formattedDate})${formattedUpdatedAt ? ` (Edited: ${formattedUpdatedAt})` : ''}`;
+                        }
+                        // Update the data-comment-content attribute on the edit button for future edits
+                        const editButton = commentDivToUpdate.querySelector('.edit-comment-button');
+                        if (editButton) {
+                            editButton.dataset.commentContent = updatedComment.content;
+                        }
+                    }
+                } catch (error) {
+                    // Error already displayed by `updateComment`.
+                }
+            }
+
+            // --- Handle "Cancel Edit" button click ---
+            if (target.classList.contains('cancel-edit-button')) {
+                const editFormContainer = target.closest('.edit-form-container');
+                if (editFormContainer) {
+                    editFormContainer.style.display = 'none';
+                    editFormContainer.innerHTML = '';
                 }
             }
 
@@ -500,8 +718,12 @@ document.addEventListener('DOMContentLoaded', async function () {
             if (target.classList.contains('delete-comment-button')) {
                 const commentId = target.dataset.commentId;
                 try {
-                    await deleteComment(commentId, showUIMessage); // Attempt to delete the comment
-                    await fetchProductReviews(productId, reviewsContainerElement, showUIMessage); // Re-fetch/re-render all reviews
+                    await deleteComment(commentId, showUIMessage);
+                    // Directly remove the comment from the DOM
+                    const commentDivToDelete = document.querySelector(`.comment-item[data-comment-id="${commentId}"]`);
+                    if (commentDivToDelete) {
+                        commentDivToDelete.remove();
+                    }
                 } catch (error) {
                     // Error already displayed by `deleteComment`.
                 }
@@ -529,7 +751,8 @@ document.addEventListener('DOMContentLoaded', async function () {
         renderProductDetails(product, productTbody);
 
         // 2. Fetch and render product reviews and their comments.
-        // Pass `reviewsContainer` and `showUIMessage`.
+        // The `fetchProductReviews` function now internally calls `refreshCommentsForReview`
+        // which also attaches the event listeners.
         await fetchProductReviews(productId, reviewsContainer, showUIMessage);
     } catch (error) {
         // This catch block will only execute if there's an uncaught error in the main

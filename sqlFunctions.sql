@@ -234,6 +234,56 @@ EXCEPTION
 END;
 $$ LANGUAGE plpgsql;
 
+CREATE OR REPLACE FUNCTION update_comment(
+    p_comment_id INT,
+    p_member_id INT,
+    p_new_content TEXT
+)
+RETURNS TABLE (
+    returned_comment_id INT,
+    review_id INT,
+    member_id INT,
+    content TEXT,
+    parent_id INT,
+    created_at TIMESTAMP -- CHANGED: From TIMESTAMPTZ to TIMESTAMP
+) AS $$
+DECLARE
+    v_creator_member_id INT;
+BEGIN
+    SELECT c.member_id INTO v_creator_member_id
+    FROM comment c
+    WHERE c.id = p_comment_id;
+
+    IF v_creator_member_id IS NULL THEN
+        RETURN QUERY SELECT NULL::INT AS returned_comment_id,
+                            NULL::INT AS review_id,
+                            NULL::INT AS member_id,
+                            NULL::TEXT AS content,
+                            NULL::INT AS parent_id,
+                            NULL::TIMESTAMP AS created_at
+                     WHERE FALSE;
+    ELSE
+        IF v_creator_member_id <> p_member_id THEN
+            RAISE EXCEPTION 'Unauthorized: You can only update your own comments.';
+        END IF;
+
+        RETURN QUERY
+        UPDATE comment
+        SET
+            content = p_new_content
+        WHERE
+            id = p_comment_id
+        RETURNING
+            comment.id AS returned_comment_id,
+            comment.review_id,
+            comment.member_id,
+            comment.content,
+            comment.parent_id,
+            comment.created_at;
+    END IF;
+END;
+$$ LANGUAGE plpgsql;
+
 -- summary for the dashboard
 CREATE OR REPLACE FUNCTION get_sale_order_summary(
     p_gender TEXT DEFAULT NULL,

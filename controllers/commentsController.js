@@ -46,6 +46,43 @@ module.exports.getCommentsByReviewId = function (req, res) {
         });
 };
 
+// Update a comment
+module.exports.updateComment = function (req, res) {
+    const memberId = req.user.memberId;
+    const commentId = parseInt(req.params.id);
+    const { content } = req.body;
+
+    if (!commentId || !content) {
+        return res.status(400).json({ error: 'Comment ID and content are required for update.' });
+    }
+
+    return commentsModel
+        .updateComment(commentId, memberId, content)
+        .then(function (updatedComment) {
+            // The model should return null if comment not found, or throw an error for unauthorized.
+            if (!updatedComment) {
+                return res.status(404).json({ error: 'Comment not found.' });
+            }
+            return res.status(200).json({ message: 'Comment updated successfully.', comment: updatedComment });
+        })
+        .catch(function (error) {
+            console.error(error);
+            // Specific authorization error from model.
+            if (error.message && error.message.includes('Unauthorized: You can only update your own comments.')) {
+                return res.status(403).json({ error: error.message });
+            }
+            // Error when comment ID itself is not found (though model handles this by returning null).
+            if (error.message && error.message.includes('Comment with ID')) {
+                return res.status(404).json({ error: error.message });
+            }
+            // Custom model error for unexpected empty result/state.
+            if (error instanceof EMPTY_RESULT_ERROR) {
+                return res.status(500).json({ error: error.message });
+            }
+            return res.status(500).json({ error: error.message || 'Failed to update comment due to an unexpected error.' });
+        });
+};
+
 module.exports.deleteComment = function (req, res) {
     const memberId = req.user.memberId;
     const commentId = parseInt(req.params.id);

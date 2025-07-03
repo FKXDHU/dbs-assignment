@@ -10,9 +10,9 @@ router.use(jwtMiddleware.verifyToken);
 
 router.post('/:reviewId', commentsController.createComment);
 router.get('/review/:reviewId', commentsController.getCommentsByReviewId);
+router.put('/:id', commentsController.updateComment);
 router.delete('/:id', commentsController.deleteComment);
 router.get('/check-creator/:reviewId', commentsController.checkReviewCreator);
-
 
 
 module.exports = router;
