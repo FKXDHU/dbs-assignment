@@ -1,40 +1,91 @@
-<html>
-
+<!DOCTYPE html>
+<html lang="en">
 <head>
-    <title>Dashboard Management</title>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Admin Dashboard | Sales Order Summary</title>
     <link href="/main.css" rel="stylesheet" />
     <link href="/index.css" rel="stylesheet" />
-    <script src="./index.js" type="text/javascript"></script>
+    <script src="./index.js" defer></script>
     <script src="../../authAdmin.js" defer></script>
     <script src="../../headerAdmin.js" defer></script>
 </head>
-
 <body>
-    <div id="admin-header-container"></div>
-
+    <div id="admin-header-container">
+    </div>
     <section>
-        <!-- 
-        This section represents the sales order summary on the admin dashboard.
-        You can change the section code here to modify the layout or content 
-        of the sales order summary as needed.
-        -->
-        <h1>Sales Order Summary</h1>
-        <div>
-            <form class="search">
-                <!--
-                You can add form-related code here, including HTML form elements such as <form>, <input>, <label>, <button>, etc., 
-                to create a suitable user input interface. 
-                -->
-                <button type="submit">Search</button>
-            </form>
+        <h1>Sales Order Summary Dashboard</h1>
+        <div id="message" class="message" style="display:none;"></div>
+        <form id="summaryFilterForm">
+            <fieldset>
+                <legend>Filters</legend>
+                <p>
+                    <label for="gender">Gender:</label>
+                    <select id="gender" name="gender">
+                        <option value="">All</option>
+                        <option value="M">Male</option>
+                        <option value="F">Female</option>
+                        <option value="O">Other</option>
+                    </select>
+                </p>
+                <p>
+                    <label for="product_type">Product Type:</label>
+                    <input type="text" id="product_type" name="product_type" placeholder="e.g., Electronics">
+                </p>
+                <p>
+                    <label for="start_date">Start Date:</label>
+                    <input type="date" id="start_date" name="start_date">
+                </p>
+                <p>
+                    <label for="end_date">End Date:</label>
+                    <input type="date" id="end_date" name="end_date">
+                </p>
+                <p>
+                    <label for="min_age">Min Age:</label>
+                    <input type="number" id="min_age" name="min_age" placeholder="e.g., 18">
+                </p>
+                <p>
+                    <label for="max_age">Max Age:</label>
+                    <input type="number" id="max_age" name="max_age" placeholder="e.g., 65">
+                </p>
+            </fieldset>
+            <fieldset>
+                <legend>Sorting & Grouping</legend>
+                <p>
+                    <label for="sort_by">Group By / Sort By:</label>
+                    <select id="sort_by" name="sort_by">
+                        <option value="total_revenue">Overall Summary (Total Revenue)</option>
+                        <option value="member_id">By Member (Total Spending)</option>
+                        <option value="product_id">By Product (Sales Volume)</option>
+                        <option value="member_gender">By Gender (Total Spending)</option>
+                        <option value="order_status">By Order Status (Total Orders)</option>
+                        <option value="total_orders">Overall Summary (Total Orders)</option>
+                    </select>
+                </p>
+                <p>
+                    <label for="sort_order">Sort Order:</label>
+                    <select id="sort_order" name="sort_order">
+                        <option value="DESC">Descending</option>
+                        <option value="ASC">Ascending</option>
+                    </select>
+                </p>
+            </fieldset>
+            <button type="submit">Apply Filters & Get Summary</button>
+        </form>
+        <h2>Summary Results</h2>
+        <div class="table-container">
+            <table id="summaryTable">
+                <thead>
+                    <tr>
+                        <th>Loading Headers...</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr><td colspan="16">Apply filters to see data.</td></tr>
+                </tbody>
+            </table>
         </div>
-        <h1>Sale Orders Table</h1>
-        <table border="1">
-            <!--             
-            You can add table code here to display structured data in rows and columns.
-            -->
-        </table>
+        <div id="pagination" style="display:none;"></div>
     </section>
 </body>
-
 </html>

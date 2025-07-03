@@ -3,7 +3,6 @@
 <head>
     <title>Review Management | Create</title>
     <link href="/main.css" rel="stylesheet" />
-
     <link href="./index.css" rel="stylesheet" />
     <script src="./index.js" type="text/javascript"></script>
     <script src="../../auth.js" defer></script>
@@ -16,23 +15,24 @@
         <div id="review-product-main">
             <h3><i>Select 1 of your past order below to create a review</i></h3>
             <h1>Create Review for <span id="review-product-id"></span></h1>
-            <form>
+            <form id="createReviewForm">
                 <fieldset>
                     <p>
                         <label for="productId">Product Id</label>
-                        <input type="text" id="productId" name="productId" />
+                        <input type="text" id="productId" name="productId" readonly />
                     </p>
                     <p>
                         <label for="rating">Rating</label>
-                        <input type="number" id="rating" name="rating" />
+                        <input type="number" id="rating" name="rating" min="1" max="5" />
                     </p>
                     <p>
-                        <label for="reviewText">Review Text</label>
-                        <textarea id="reviewText" name="reviewText"></textarea>
+                        <label for="content">Review Text</label>
+                        <textarea id="content" name="content"></textarea>
                     </p>
                 </fieldset>
                 <button type="submit">Create</button>
-            </form>
+                <div id="message" style="color:red; margin-top:10px;"></div>
+            </form>            
         </div>
         <div>
             <h1>My Previous Order Items</h1>

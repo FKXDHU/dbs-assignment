@@ -4,14 +4,12 @@ const membersModel = require('../models/members');
 
 module.exports.retrieveAll = function (req, res) {
     let memberId = req.user.memberId;
-
     membersModel
         .isAdmin(memberId)
         .then(function (isAdmin) {
             if (isAdmin) {
                 memberId = null;
             }
-
             return saleOrdersModel.retrieveAll(memberId);
         })
         .then(function (saleOrders) {
