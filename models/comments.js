@@ -17,7 +17,6 @@ module.exports.createComment = function createComment({ reviewId, memberId, cont
             // This `catch` block handles exceptions raised by the PostgreSQL function (RAISE EXCEPTION)
             // and any other underlying database connection or query execution errors.
             console.error('Error in createComment model:', error.message);
-
             // Check the error message from the PostgreSQL function to provide specific feedback.
             if (error.message && error.message.includes('Review creator cannot directly comment on their own review.')) {
                 // Re-throw a custom error for forbidden action.
@@ -73,29 +72,13 @@ module.exports.deleteComment = function deleteComment(commentId, memberId) {
     // Calls a PostgreSQL function to delete a comment, requiring both comment ID and member ID for authorization.
     const sql = `SELECT delete_comment($1, $2);`;
     return query(sql, [commentId, memberId])
-        .then(function (result) {
-            // The console.log statements are for debugging and can be removed once confirmed.
-            console.log('--- Debugging deleteComment result ---');
-            console.log('Full result object:', result);
-            console.log('result.rows:', result.rows);
-            if (result.rows.length > 0) {
-                console.log('result.rows[0]:', result.rows[0]);
-                console.log('result.rows[0].delete_comment:', result.rows[0].delete_comment);
-            }
-            console.log('------------------------------------');
-
-            // If the PostgreSQL function `delete_comment` completes without raising an exception,
-            // it means it successfully deleted the comment and returned TRUE.
-            // Therefore, we can assume success here and simply return true.
-            // The previous check for `result.rows.length` was causing the EMPTY_RESULT_ERROR
-            // when the database operation was successful but the result structure was unexpected.
+        .then(function () {
             return true; // Assume success if no error was thrown by the PG function
         })
         .catch(function(error) {
             // This `catch` block handles errors raised by the PostgreSQL function (RAISE EXCEPTION)
             // and any other underlying database connection or query execution errors.
             console.error('Error in deleteComment model:', error.message);
-
             // Check the error message from the PostgreSQL function to provide specific feedback.
             if (error.message && error.message.includes('Comment with ID') && error.message.includes('not found.')) {
                 // Re-throw a custom error or a specific message for "not found"
