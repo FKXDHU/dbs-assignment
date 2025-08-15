@@ -9,6 +9,7 @@ const cartsRoute = require('./routes/carts');
 const dashboardRoute = require('./routes/dashboard');
 const membersRoute = require('./routes/members');
 const commentsRoute = require('./routes/comments');
+const checkoutRoute = require('./routes/checkout')
 
 // to parse NUMERIC types for pg-node
 // https://github.com/brianc/node-postgres/issues/811
@@ -31,7 +32,7 @@ app.use('/carts', cartsRoute);
 app.use('/dashboard', dashboardRoute);
 app.use('/members', membersRoute);
 app.use('/comments', commentsRoute);
-
+app.use('/checkout', checkoutRoute)
 
 app.use(function (req, res, next) {
     return next(createHttpError(404, `Unknown Resource ${req.method} ${req.originalUrl}`));

@@ -1,0 +1,145 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model comment {
+  id            Int       @id @default(autoincrement())
+  review_id     Int?
+  member_id     Int?
+  content       String
+  parent_id     Int?
+  created_at    DateTime? @default(now()) @db.Timestamp(6)
+  member        member?   @relation(fields: [member_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  comment       comment?  @relation("commentTocomment", fields: [parent_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  other_comment comment[] @relation("commentTocomment")
+  review        review?   @relation(fields: [review_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+model member {
+  id          Int          @id @default(autoincrement())
+  username    String       @unique @db.VarChar(50)
+  email       String       @unique @db.VarChar(50)
+  dob         DateTime     @db.Date
+  password    String       @db.VarChar(255)
+  role        Int
+  gender      String       @db.Char(1)
+  comment     comment[]
+  member_role member_role  @relation(fields: [role], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_member_role_id")
+  review      review[]
+  sale_order  sale_order[]
+  cart        cart[]
+}
+
+model member_role {
+  id     Int      @id @default(autoincrement())
+  name   String?  @db.VarChar(25)
+  member member[]
+}
+
+model product {
+  id               Int                @id @default(autoincrement())
+  name             String?            @db.VarChar(255)
+  description      String?
+  unit_price       Decimal            @db.Decimal
+  stock_quantity   Decimal            @default(0) @db.Decimal
+  country          String?            @db.VarChar(100)
+  product_type     String?            @db.VarChar(50)
+  image_url        String?            @default("/images/product.png") @db.VarChar(255)
+  manufactured_on  DateTime?          @db.Timestamp(6)
+  review           review[]
+  sale_order_item  sale_order_item[]
+  cart_item        cart_item[]
+  product_discount product_discount[]
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model review {
+  id         Int       @id @default(autoincrement())
+  member_id  Int?
+  product_id Int?
+  rating     Int?
+  content    String
+  created_at DateTime? @default(now()) @db.Timestamp(6)
+  updated_at DateTime? @default(now()) @db.Timestamp(6)
+  comment    comment[]
+  member     member?   @relation(fields: [member_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  product    product?  @relation(fields: [product_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+model sale_order {
+  id              Int               @id @default(autoincrement())
+  member_id       Int?
+  order_datetime  DateTime          @db.Timestamp(6)
+  status          String?           @db.VarChar(10)
+  member          member?           @relation(fields: [member_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_sale_order_member")
+  sale_order_item sale_order_item[]
+}
+
+model sale_order_item {
+  id            Int        @id @default(autoincrement())
+  sale_order_id Int
+  product_id    Int
+  quantity      Decimal    @db.Decimal
+  product       product    @relation(fields: [product_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_sale_order_item_product")
+  sale_order    sale_order @relation(fields: [sale_order_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_sale_order_item_sale_order")
+}
+
+model cart {
+  id         Int         @id @default(autoincrement())
+  member_id  Int
+  member     member      @relation(fields: [member_id], references: [id], onDelete: Cascade)
+  items      cart_item[]
+  created_at DateTime    @default(now()) @db.Timestamp(6)
+  updated_at DateTime    @updatedAt @db.Timestamp(6)
+}
+
+model cart_item {
+  id         Int @id @default(autoincrement())
+  cart_id    Int
+  product_id Int
+  quantity   Int @default(1)
+
+  cart    cart    @relation(fields: [cart_id], references: [id], onDelete: Cascade)
+  product product @relation(fields: [product_id], references: [id])
+
+  @@unique([cart_id, product_id], name: "unique_product_per_cart")
+}
+
+model product_discount {
+  id             Int      @id @default(autoincrement())
+  product_id     Int?     // null = applies to all products
+  min_quantity   Int?
+  min_cart_value Decimal?
+  discount_type  String   // 'precentage' or 'flt'
+  discount_value Decimal
+  start_date     DateTime
+  end_date       DateTime
+  product        product? @relation(fields: [product_id], references: [id])
+}
+
+model shipping_discount {
+  id             Int      @id @default(autoincrement())
+  min_cart_value Decimal?
+  min_quantity   Int?
+  shipping_type  String   // 'standard', 'express'
+  discount_type  String   // 'precentage' or 'flat'
+  discount_value Decimal
+  start_date     DateTime
+  end_date       DateTime
+}
+
+model discount_code {
+  id             Int      @id @default(autoincrement())
+  code           String   @unique
+  discount_type  String   // 'product' or 'shipping'
+  discount_value Decimal
+  is_percentage  Boolean  @default(false)
+  description    String?
+  start_date     DateTime
+  end_date       DateTime
+}

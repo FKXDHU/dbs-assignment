@@ -1,12 +1,15 @@
-
 window.addEventListener('DOMContentLoaded', function () {
     const token = localStorage.getItem("token");
-
+    if (!token) {
+        alert("You must be logged in to view your cart.");
+        return;
+    }
     const checkoutButton = document.getElementById("checkout-button");
-    checkoutButton.addEventListener("click", function () {
-        window.location.href = "/checkout";
-    });
-
+    if (checkoutButton) {
+        checkoutButton.addEventListener("click", function () {
+            window.location.href = "/checkout";
+        });
+    }
     fetchCartItems(token)
         .then(function () {
             return fetchCartSummary(token);
@@ -14,93 +17,113 @@ window.addEventListener('DOMContentLoaded', function () {
 });
 
 function fetchCartItems(token) {
-    return fetch('/carts', {
+    return fetch('/carts/retrieve/all', {
         headers: {
             Authorization: `Bearer ${token}`
         }
     })
-        .then(function (response) {
-            return response.json();
-        })
-        .then(function (body) {
-            if (body.error) throw new Error(body.error);
-            const cartItems = body.cartItems;
-            const tbody = document.querySelector("#cart-items-tbody");
-            cartItems.forEach(function (cartItem) {
-                const row = document.createElement("tr");
-                row.classList.add("product");
-                const descriptionCell = document.createElement("td");
-                const countryCell = document.createElement("td");
-                const quantityCell = document.createElement("td");
-                const unitPriceCell = document.createElement("td");
-                const subTotalCell = document.createElement("td");
-                const updateButtonCell = document.createElement("td");
-                const deleteButtonCell = document.createElement("td");
-                const updateButton = document.createElement("button");
-                const deleteButton = document.createElement("button");
+    .then(res => res.json())
+    .then(body => {
+        if (body.error) throw new Error(body.error);
 
-                descriptionCell.textContent = cartItem.product.description;
-                countryCell.textContent = cartItem.product.country;
-                unitPriceCell.textContent = cartItem.product.unitPrice;                
-                updateButtonCell.appendChild(updateButton);
-                deleteButtonCell.appendChild(deleteButton);
+        const cartItems = Array.isArray(body) ? body : body.cartItems || [];
+        const tbody = document.querySelector("#cart-items-tbody");
+        tbody.innerHTML = "";
 
-                // Make quantityCell an editable input field
-                const quantityInput = document.createElement("input");
-                quantityInput.type = "number";
-                quantityInput.value = cartItem.quantity;
-                quantityInput.addEventListener("input", function () {
-                    // Only allow numeric values
-                    this.value = this.value.replace(/[^0-9]/g, "");
-                });
-                quantityCell.appendChild(quantityInput);
-                subTotalCell.textContent = cartItem.product.unitPrice * cartItem.quantity;
+        cartItems.forEach(function (cartItem) {
+            const row = document.createElement("tr");
 
-                updateButton.textContent = "Update";
-                deleteButton.textContent = "Delete";
+            const descriptionCell = document.createElement("td");
+            descriptionCell.textContent = cartItem.product.description;
 
-                // Add event listener to updateButton
-                updateButton.addEventListener("click", function () {
-                    const updatedQuantity = quantityInput.value;
-                    const updatedCartItem = {
-                        quantity: Number(updatedQuantity),
-                        productId: cartItem.productId // Add the missing value for 'productId'
-                    };
+            const countryCell = document.createElement("td");
+            countryCell.textContent = cartItem.product.country;
 
-                    fetch('/carts', {
-                        method: 'PUT',
-                        headers: {
-                            'Content-Type': 'application/json',
-                            Authorization: `Bearer ${token}`
-                        },
-                        body: JSON.stringify(updatedCartItem)
+            const subTotalCell = document.createElement("td");
+            subTotalCell.textContent = (parseFloat(cartItem.product.unit_price) * cartItem.quantity).toFixed(2);
+
+            const unitPriceCell = document.createElement("td");
+            unitPriceCell.textContent = parseFloat(cartItem.product.unit_price).toFixed(2);
+            const quantityCell = document.createElement("td");
+            const quantityInput = document.createElement("input");
+            quantityInput.type = "number";
+            quantityInput.value = cartItem.quantity;
+            quantityInput.min = "1";
+            quantityInput.step = "1"; 
+            quantityCell.appendChild(quantityInput);
+
+            // Update button
+            const updateButtonCell = document.createElement("td");
+            const updateButton = document.createElement("button");
+            updateButton.textContent = "Update";
+            updateButton.addEventListener("click", function () {
+                const updatedQuantity = Number(quantityInput.value);
+                if (!Number.isInteger(updatedQuantity) || updatedQuantity < 1) {
+                    alert("Quantity must be a positive whole number.");
+                    quantityInput.value = cartItem.quantity; // reset
+                    return;
+                }
+                const productIdToUpdate = cartItem.product_id;
+                if (!Number.isInteger(productIdToUpdate) || productIdToUpdate <= 0) {
+                    alert("Invalid product ID.");
+                    return;
+                }
+                fetch('/carts/update', {
+                    method: 'PUT',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        Authorization: `Bearer ${token}`
+                    },
+                    body: JSON.stringify({
+                        productId: productIdToUpdate,
+                        quantity: updatedQuantity
                     })
-                        .then(function (response) {
-                            location.reload();
-                            // return response.json();
-                        })
-                        .then(function () {
-                            // Handle response
-                        })
-                        .catch(function (error) {
-                            console.error(error);
-                        });
-                });
-
-                row.appendChild(descriptionCell);
-                row.appendChild(countryCell);
-                row.appendChild(subTotalCell);
-                row.appendChild(unitPriceCell);
-                row.appendChild(quantityCell);
-                row.appendChild(updateButtonCell);
-                row.appendChild(deleteButtonCell);
-
-                tbody.appendChild(row);
+                })
+                .then(res => res.json())
+                .then(data => {
+                    if (data.error) throw new Error(data.error);
+                    location.reload();
+                })
+                .catch(err => alert("Failed to update cart: " + err.message));
             });
-        })
-        .catch(function (error) {
-            console.error(error);
+            updateButtonCell.appendChild(updateButton);
+
+            // Delete button
+            const deleteButtonCell = document.createElement("td");
+            const deleteButton = document.createElement("button");
+            deleteButton.textContent = "Delete";
+            deleteButton.addEventListener("click", function () {
+                const productIdToDelete = cartItem.product_id;
+                if (!Number.isInteger(productIdToDelete) || productIdToDelete <= 0) {
+                    alert("Invalid product ID.");
+                    return;
+                }
+
+                fetch(`/carts/delete/${productIdToDelete}`, {
+                    method: 'DELETE',
+                    headers: { Authorization: `Bearer ${token}` }
+                })
+                .then(res => res.json())
+                .then(data => {
+                    if (data.error) throw new Error(data.error);
+                    location.reload();
+                })
+                .catch(err => alert("Failed to delete item: " + err.message));
+            });
+            deleteButtonCell.appendChild(deleteButton);
+
+            row.appendChild(descriptionCell);
+            row.appendChild(countryCell);
+            row.appendChild(subTotalCell);
+            row.appendChild(unitPriceCell);
+            row.appendChild(quantityCell);
+            row.appendChild(updateButtonCell);
+            row.appendChild(deleteButtonCell);
+
+            tbody.appendChild(row);
         });
+    })
+    .catch(err => alert("Error loading cart: " + err.message));
 }
 
 function fetchCartSummary(token) {
@@ -109,34 +132,29 @@ function fetchCartSummary(token) {
             Authorization: `Bearer ${token}`
         }
     })
-        .then(function (response) {
-            return response.json();
-        })
-        .then(function (body) {
-            if (body.error) throw new Error(body.error);
-            const cartSummary = body.cartSummary;
-            const cartSummaryDiv = document.querySelector("#cart-summary");
-            const cartSummaryLabel1 = document.createElement("label");
-            cartSummaryLabel1.textContent = "Total Quantity: ";
-            cartSummaryLabel1.classList.add("label");
-            const cartSummaryValue1 = document.createElement("span");
-            cartSummaryValue1.textContent = cartSummary.totalQuantity;
-            cartSummaryValue1.classList.add("value");
-            const cartSummaryLabel2 = document.createElement("label");
-            cartSummaryLabel2.textContent = "Total Checkout Price: ";
-            cartSummaryLabel2.classList.add("label");
-            const cartSummaryValue2 = document.createElement("span");
-            cartSummaryValue2.textContent = cartSummary.totalPrice;
-            cartSummaryValue2.classList.add("value");
+    .then(res => res.json())
+    .then(body => {
+        if (body.error) throw new Error(body.error);
 
-            cartSummaryDiv.appendChild(cartSummaryLabel1);
-            cartSummaryDiv.appendChild(cartSummaryValue1);
-            cartSummaryDiv.appendChild(document.createElement("br"));
-            cartSummaryDiv.appendChild(cartSummaryLabel2);
-            cartSummaryDiv.appendChild(cartSummaryValue2);
-        })
-        .catch(function (error) {
-            console.error(error);
-        });
+        const summary = body.cartSummary || body;
+        const cartSummaryDiv = document.querySelector("#cart-summary");
+        cartSummaryDiv.innerHTML = "";
+
+        const totalQtyLabel = document.createElement("label");
+        totalQtyLabel.textContent = "Total Quantity: ";
+        const totalQtyValue = document.createElement("span");
+        totalQtyValue.textContent = summary.totalQuantity;
+
+        const totalPriceLabel = document.createElement("label");
+        totalPriceLabel.textContent = "Total Checkout Price: ";
+        const totalPriceValue = document.createElement("span");
+        totalPriceValue.textContent = parseFloat(summary.totalCost).toFixed(2);
+
+        cartSummaryDiv.appendChild(totalQtyLabel);
+        cartSummaryDiv.appendChild(totalQtyValue);
+        cartSummaryDiv.appendChild(document.createElement("br"));
+        cartSummaryDiv.appendChild(totalPriceLabel);
+        cartSummaryDiv.appendChild(totalPriceValue);
+    })
+    .catch(err => alert("Error loading cart summary: " + err.message));
 }
-
